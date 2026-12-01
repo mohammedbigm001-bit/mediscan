@@ -11,7 +11,7 @@ import 'package:sqflite/sqflite.dart' as sqflite;
 import 'package:path/path.dart' as p;
 import 'package:string_similarity/string_similarity.dart';
 
-// ================= 1. قاعدة البيانات المحلية (SQLite) =================
+// ================= 1. قاعدة البيانات المحلية (CRUD كامل) =================
 class DatabaseHelper {
   static final DatabaseHelper instance = DatabaseHelper._init();
   static sqflite.Database? _database;
@@ -101,7 +101,24 @@ class DatabaseHelper {
 
   Future<List> getAllMedicines() async {
     final db = await instance.database;
-    return await db.query('medicines');
+    return await db.query('medicines', orderBy: 'id DESC');
+  }
+
+  Future<int> insertMedicine(Map row) async {
+    final db = await instance.database;
+    final data = Map<String, Object?>.from(row);
+    return await db.insert('medicines', data);
+  }
+
+  Future<int> updateMedicine(int id, Map row) async {
+    final db = await instance.database;
+    final data = Map<String, Object?>.from(row);
+    return await db.update('medicines', data, where: 'id = ?', whereArgs: [id]);
+  }
+
+  Future<int> deleteMedicine(int id) async {
+    final db = await instance.database;
+    return await db.delete('medicines', where: 'id = ?', whereArgs: [id]);
   }
 
   Future findBestMatch(String scannedText) async {
@@ -315,6 +332,7 @@ class _MainNavigationScreenState extends State<MainNavigationScreen> {
   }
 }
 
+// ================= الشاشة 1: الكاميرا + إدارة الأدوية (إضافة/تعديل/حذف) =================
 class CameraScanScreen extends StatefulWidget {
   final Function(ScanResult) onScanComplete;
   const CameraScanScreen({super.key, required this.onScanComplete});
@@ -359,113 +377,285 @@ class _CameraScanScreenState extends State<CameraScanScreen> {
     }
   }
 
+  // نافذة إضافة أو تعديل دواء
+  Future<void> _showMedicineFormDialog({Map? existingMed}) async {
+    final isEdit = existingMed != null;
+    final tradeCtrl = TextEditingController(text: isEdit ? existingMed['trade_name'].toString() : '');
+    final genericCtrl = TextEditingController(text: isEdit ? existingMed['generic_name'].toString() : '');
+    final indicationCtrl = TextEditingController(text: isEdit ? existingMed['indication'].toString() : '');
+    final dosageCtrl = TextEditingController(text: isEdit ? existingMed['dosage'].toString() : '');
+    final sideEffectsCtrl = TextEditingController(text: isEdit ? existingMed['side_effects'].toString() : '');
+    final storageCtrl = TextEditingController(text: isEdit ? existingMed['storage'].toString() : 'يحفظ في مكان جاف في درجة حرارة أقل من 25 مئوية.');
+
+    await showDialog(
+      context: context,
+      builder: (ctx) => Directionality(
+        textDirection: TextDirection.rtl,
+        child: AlertDialog(
+          title: Text(
+            isEdit ? 'تعديل بيانات الدواء' : 'إضافة دواء جديد للقاعدة',
+            style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 18),
+          ),
+          content: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                TextField(
+                  controller: tradeCtrl,
+                  decoration: const InputDecoration(labelText: 'الاسم التجاري (مثل: Panadol 500mg) *'),
+                ),
+                const SizedBox(height: 8),
+                TextField(
+                  controller: genericCtrl,
+                  decoration: const InputDecoration(labelText: 'المادة الفعالة (مثل: Paracetamol) *'),
+                ),
+                const SizedBox(height: 8),
+                TextField(
+                  controller: indicationCtrl,
+                  maxLines: 2,
+                  decoration: const InputDecoration(labelText: 'الاستخدام الطبي *'),
+                ),
+                const SizedBox(height: 8),
+                TextField(
+                  controller: dosageCtrl,
+                  maxLines: 2,
+                  decoration: const InputDecoration(labelText: 'الجرعة المعتادة *'),
+                ),
+                const SizedBox(height: 8),
+                TextField(
+                  controller: sideEffectsCtrl,
+                  maxLines: 2,
+                  decoration: const InputDecoration(labelText: 'الأعراض الجانبية والتحذيرات'),
+                ),
+                const SizedBox(height: 8),
+                TextField(
+                  controller: storageCtrl,
+                  decoration: const InputDecoration(labelText: 'طريقة الحفظ'),
+                ),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx),
+              child: const Text('إلغاء'),
+            ),
+            ElevatedButton(
+              style: ElevatedButton.styleFrom(backgroundColor: Colors.teal.shade700),
+              onPressed: () async {
+                if (tradeCtrl.text.trim().isEmpty || genericCtrl.text.trim().isEmpty) {
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    const SnackBar(content: Text('يرجى إدخال الاسم التجاري والمادة الفعالة على الأقل')),
+                  );
+                  return;
+                }
+
+                final medData = {
+                  'trade_name': tradeCtrl.text.trim(),
+                  'generic_name': genericCtrl.text.trim(),
+                  'indication': indicationCtrl.text.trim().isEmpty ? 'غير محدد' : indicationCtrl.text.trim(),
+                  'dosage': dosageCtrl.text.trim().isEmpty ? 'حسب إرشادات الطبيب' : dosageCtrl.text.trim(),
+                  'side_effects': sideEffectsCtrl.text.trim().isEmpty ? 'لا توجد ملاحظات إضافية' : sideEffectsCtrl.text.trim(),
+                  'storage': storageCtrl.text.trim().isEmpty ? 'يحفظ في مكان جاف' : storageCtrl.text.trim(),
+                };
+
+                if (isEdit) {
+                  await DatabaseHelper.instance.updateMedicine(existingMed['id'] as int, medData);
+                } else {
+                  await DatabaseHelper.instance.insertMedicine(medData);
+                }
+
+                await _loadMeds();
+                if (ctx.mounted) Navigator.pop(ctx);
+                if (mounted) {
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    SnackBar(content: Text(isEdit ? 'تم تعديل الدواء بنجاح' : 'تمت إضافة الدواء لقاعدة البيانات')),
+                  );
+                }
+              },
+              child: Text(isEdit ? 'حفظ التعديل' : 'إضافة الدواء', style: const TextStyle(color: Colors.white)),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  // تأكيد حذف دواء
+  Future<void> _confirmDeleteMedicine(Map med) async {
+    await showDialog(
+      context: context,
+      builder: (ctx) => Directionality(
+        textDirection: TextDirection.rtl,
+        child: AlertDialog(
+          title: const Text('تأكيد الحذف'),
+          content: Text('هل أنت متأكد من حذف "${med['trade_name']}" من قاعدة البيانات؟'),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx),
+              child: const Text('إلغاء'),
+            ),
+            ElevatedButton(
+              style: ElevatedButton.styleFrom(backgroundColor: Colors.red.shade700),
+              onPressed: () async {
+                await DatabaseHelper.instance.deleteMedicine(med['id'] as int);
+                await _loadMeds();
+                if (ctx.mounted) Navigator.pop(ctx);
+                if (mounted) {
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    const SnackBar(content: Text('تم حذف الدواء من قاعدة البيانات')),
+                  );
+                }
+              },
+              child: const Text('حذف', style: TextStyle(color: Colors.white)),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final filteredMeds = _allMeds.where((m) {
       final name = m['trade_name'].toString().toLowerCase();
-      return name.contains(_searchQuery.toLowerCase());
+      final generic = m['generic_name'].toString().toLowerCase();
+      final q = _searchQuery.toLowerCase();
+      return name.contains(q) || generic.contains(q);
     }).toList();
 
-    return Padding(
-      padding: const EdgeInsets.all(16.0),
-      child: Column(
-        children: [
-          Container(
-            width: double.infinity,
-            padding: const EdgeInsets.all(20),
-            decoration: BoxDecoration(
-              color: Colors.teal.shade50,
-              borderRadius: BorderRadius.circular(16),
-              border: Border.all(color: Colors.teal.shade300, width: 2),
-            ),
-            child: Column(
-              children: [
-                Icon(Icons.qr_code_scanner_rounded,
-                    size: 64, color: Colors.teal.shade700),
-                const SizedBox(height: 12),
-                const Text(
-                  'وجّه الكاميرا نحو اسم الدواء أو تاريخ الانتهاء',
-                  textAlign: TextAlign.center,
-                  style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
-                ),
-                const SizedBox(height: 16),
-                if (_isLoading)
-                  const CircularProgressIndicator()
-                else
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    children: [
-                      ElevatedButton.icon(
-                        onPressed: () => _pickAndScan(ImageSource.camera),
-                        icon: const Icon(Icons.camera_alt, color: Colors.white),
-                        label: const Text('فتح الكاميرا',
-                            style: TextStyle(color: Colors.white, fontSize: 16)),
-                        style: ElevatedButton.styleFrom(
-                          backgroundColor: Colors.teal.shade700,
-                          padding: const EdgeInsets.symmetric(
-                              horizontal: 20, vertical: 12),
-                        ),
-                      ),
-                      const SizedBox(width: 10),
-                      OutlinedButton.icon(
-                        onPressed: () => _pickAndScan(ImageSource.gallery),
-                        icon: const Icon(Icons.photo_library),
-                        label: const Text('من الاستوديو'),
-                      ),
-                    ],
+    return Scaffold(
+      backgroundColor: Colors.transparent,
+      floatingActionButton: FloatingActionButton.extended(
+        onPressed: () => _showMedicineFormDialog(),
+        backgroundColor: Colors.teal.shade700,
+        icon: const Icon(Icons.add, color: Colors.white),
+        label: const Text('إضافة دواء', style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold)),
+      ),
+      body: Padding(
+        padding: const EdgeInsets.all(16.0),
+        child: Column(
+          children: [
+            Container(
+              width: double.infinity,
+              padding: const EdgeInsets.all(16),
+              decoration: BoxDecoration(
+                color: Colors.teal.shade50,
+                borderRadius: BorderRadius.circular(16),
+                border: Border.all(color: Colors.teal.shade300, width: 2),
+              ),
+              child: Column(
+                children: [
+                  Icon(Icons.qr_code_scanner_rounded,
+                      size: 52, color: Colors.teal.shade700),
+                  const SizedBox(height: 8),
+                  const Text(
+                    'وجّه الكاميرا نحو اسم الدواء أو تاريخ الانتهاء',
+                    textAlign: TextAlign.center,
+                    style: TextStyle(fontSize: 15, fontWeight: FontWeight.bold),
                   ),
-              ],
-            ),
-          ),
-          const SizedBox(height: 16),
-          TextField(
-            decoration: InputDecoration(
-              hintText: 'بحث يدوي (مثال: Panadol, Amoclan...)',
-              prefixIcon: const Icon(Icons.search),
-              filled: true,
-              fillColor: Colors.white,
-              border: OutlineInputBorder(
-                borderRadius: BorderRadius.circular(12),
-                borderSide: BorderSide.none,
+                  const SizedBox(height: 12),
+                  if (_isLoading)
+                    const CircularProgressIndicator()
+                  else
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        ElevatedButton.icon(
+                          onPressed: () => _pickAndScan(ImageSource.camera),
+                          icon: const Icon(Icons.camera_alt, color: Colors.white),
+                          label: const Text('فتح الكاميرا',
+                              style: TextStyle(color: Colors.white, fontSize: 15)),
+                          style: ElevatedButton.styleFrom(
+                            backgroundColor: Colors.teal.shade700,
+                            padding: const EdgeInsets.symmetric(
+                                horizontal: 18, vertical: 10),
+                          ),
+                        ),
+                        const SizedBox(width: 10),
+                        OutlinedButton.icon(
+                          onPressed: () => _pickAndScan(ImageSource.gallery),
+                          icon: const Icon(Icons.photo_library),
+                          label: const Text('من الاستوديو'),
+                        ),
+                      ],
+                    ),
+                ],
               ),
             ),
-            onChanged: (val) => setState(() => _searchQuery = val),
-          ),
-          const SizedBox(height: 10),
-          Expanded(
-            child: ListView.builder(
-              itemCount: filteredMeds.length,
-              itemBuilder: (context, index) {
-                final med = filteredMeds[index];
-                return Card(
-                  child: ListTile(
-                    leading: const Icon(Icons.medication, color: Colors.teal),
-                    title: Text(med['trade_name'].toString(),
-                        style: const TextStyle(fontWeight: FontWeight.bold)),
-                    subtitle: Text(med['generic_name'].toString()),
-                    trailing: const Icon(Icons.arrow_forward_ios, size: 16),
-                    onTap: () {
-                      widget.onScanComplete(
-                        ScanResult(
-                          rawText: med['trade_name'].toString(),
-                          medicine: med,
-                          expiryStatus: 'unknown',
-                          expiryMessage:
-                              'تم الاختيار يدوياً — يرجى التأكد من تاريخ الانتهاء على العلبة.',
-                        ),
-                      );
-                    },
+            const SizedBox(height: 12),
+            Row(
+              children: [
+                Expanded(
+                  child: TextField(
+                    decoration: InputDecoration(
+                      hintText: 'بحث في قاعدة البيانات (${_allMeds.length} دواء)...',
+                      prefixIcon: const Icon(Icons.search),
+                      filled: true,
+                      fillColor: Colors.white,
+                      contentPadding: const EdgeInsets.symmetric(vertical: 0),
+                      border: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(12),
+                        borderSide: BorderSide.none,
+                      ),
+                    ),
+                    onChanged: (val) => setState(() => _searchQuery = val),
                   ),
-                );
-              },
+                ),
+              ],
             ),
-          ),
-        ],
+            const SizedBox(height: 8),
+            Expanded(
+              child: ListView.builder(
+                padding: const EdgeInsets.only(bottom: 70),
+                itemCount: filteredMeds.length,
+                itemBuilder: (context, index) {
+                  final med = filteredMeds[index];
+                  return Card(
+                    child: ListTile(
+                      leading: const Icon(Icons.medication, color: Colors.teal),
+                      title: Text(med['trade_name'].toString(),
+                          style: const TextStyle(fontWeight: FontWeight.bold)),
+                      subtitle: Text(med['generic_name'].toString()),
+                      trailing: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          IconButton(
+                            icon: const Icon(Icons.edit, color: Colors.blueGrey, size: 20),
+                            tooltip: 'تعديل',
+                            onPressed: () => _showMedicineFormDialog(existingMed: med),
+                          ),
+                          IconButton(
+                            icon: const Icon(Icons.delete_outline, color: Colors.red, size: 20),
+                            tooltip: 'حذف',
+                            onPressed: () => _confirmDeleteMedicine(med),
+                          ),
+                        ],
+                      ),
+                      onTap: () {
+                        widget.onScanComplete(
+                          ScanResult(
+                            rawText: med['trade_name'].toString(),
+                            medicine: med,
+                            expiryStatus: 'unknown',
+                            expiryMessage:
+                                'تم الاختيار يدوياً — يرجى التأكد من تاريخ الانتهاء على العلبة.',
+                          ),
+                        );
+                      },
+                    ),
+                  );
+                },
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }
 }
 
+// ================= الشاشة 2: النتيجة وفحص الصلاحية =================
 class ResultScreen extends StatefulWidget {
   final ScanResult? result;
   final VoidCallback onAddedToMeds;
@@ -610,122 +800,4 @@ class _ResultScreenState extends State<ResultScreen> {
                           onPressed: () => _speakInstructions(med),
                           icon: const Icon(Icons.volume_up,
                               color: Colors.teal, size: 30),
-                          tooltip: 'استمع للتعليمات',
-                        ),
-                      ],
-                    ),
-                    Text('المادة الفعالة: ${med['generic_name']}',
-                        style: const TextStyle(color: Colors.grey)),
-                    const Divider(height: 24),
-                    _infoRow('الاستخدام:', med['indication'].toString()),
-                    _infoRow('الجرعة المعتادة:', med['dosage'].toString()),
-                    _infoRow('الأعراض الجانبية:', med['side_effects'].toString()),
-                    _infoRow('طريقة الحفظ:', med['storage'].toString()),
-                  ],
-                ),
-              ),
-            ),
-            const SizedBox(height: 16),
-            ElevatedButton.icon(
-              onPressed: () => _saveToMyMeds(med),
-              icon: const Icon(Icons.alarm_add, color: Colors.white),
-              label: const Text('أضف إلى جدول أدويتي',
-                  style: TextStyle(color: Colors.white, fontSize: 16)),
-              style: ElevatedButton.styleFrom(
-                backgroundColor: Colors.teal.shade700,
-                padding: const EdgeInsets.symmetric(vertical: 14),
-              ),
-            ),
-          ],
-        ],
-      ),
-    );
-  }
-
-  Widget _infoRow(String title, String value) {
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 12),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(title,
-              style:
-                  const TextStyle(fontWeight: FontWeight.bold, fontSize: 15)),
-          const SizedBox(height: 4),
-          Text(value, style: const TextStyle(fontSize: 14, height: 1.4)),
-        ],
-      ),
-    );
-  }
-}
-
-class MyMedsScreen extends StatefulWidget {
-  const MyMedsScreen({super.key});
-
-  @override
-  State<MyMedsScreen> createState() => _MyMedsScreenState();
-}
-
-class _MyMedsScreenState extends State<MyMedsScreen> {
-  List _myMeds = [];
-
-  @override
-  void initState() {
-    super.initState();
-    _loadSavedMeds();
-  }
-
-  Future<void> _loadSavedMeds() async {
-    final prefs = await SharedPreferences.getInstance();
-    final saved = prefs.getStringList('my_meds') ?? [];
-    setState(() {
-      _myMeds = saved.map((item) => jsonDecode(item)).toList();
-    });
-  }
-
-  Future<void> _removeMed(int index) async {
-    final prefs = await SharedPreferences.getInstance();
-    _myMeds.removeAt(index);
-    await prefs.setStringList(
-        'my_meds', _myMeds.map((e) => jsonEncode(e)).toList());
-    setState(() {});
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    if (_myMeds.isEmpty) {
-      return const Center(
-        child: Text(
-          'جدول أدويتك فارغ حالياً.\nامسح أي دواء وأضفه للتذكير بمواعيد الجرعات.',
-          textAlign: TextAlign.center,
-          style: TextStyle(fontSize: 16, color: Colors.grey),
-        ),
-      );
-    }
-
-    return ListView.builder(
-      padding: const EdgeInsets.all(16),
-      itemCount: _myMeds.length,
-      itemBuilder: (context, index) {
-        final item = _myMeds[index];
-        return Card(
-          margin: const EdgeInsets.only(bottom: 12),
-          child: ListTile(
-            leading: CircleAvatar(
-              backgroundColor: Colors.teal.shade100,
-              child: Icon(Icons.alarm, color: Colors.teal.shade800),
-            ),
-            title: Text(item['name'].toString(),
-                style: const TextStyle(fontWeight: FontWeight.bold)),
-            subtitle: Text('الموعد: ${item['time']}\n${item['dosage']}'),
-            isThreeLine: true,
-            trailing: IconButton(
-              icon: const Icon(Icons.delete_outline, color: Colors.red),
-              onPressed: () => _removeMed(index),
-            ),
-          ),
-        );
-      },
-    );
-  }
-}
+                          tooltip: 'استمع للت
