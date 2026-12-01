@@ -35,8 +35,8 @@ jobs:
 
           with open("android/app/build.gradle", "r") as f:
               b = f.read()
-          b = re.sub(r"minSdk\s*=\s*flutter\.minSdkVersion", "minSdk = 21", b)
-          b = re.sub(r"minSdkVersion\s+flutter\.minSdkVersion", "minSdkVersion 21", b)
+          b = re.sub(r"minSdk\s*=\s*flutter\.minSdkVersion", "minSdk = 24", b)
+          b = re.sub(r"minSdkVersion\s+flutter\.minSdkVersion", "minSdkVersion 24", b)
           b = re.sub(r"compileSdk\s*=\s*flutter\.compileSdkVersion", "compileSdk = 35", b)
           b = re.sub(r"compileSdkVersion\s+flutter\.compileSdkVersion", "compileSdkVersion 35", b)
           with open("android/app/build.gradle", "w") as f:
