@@ -1,5 +1,6 @@
 import 'dart:io';
 import 'dart:convert';
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:image_picker/image_picker.dart';
@@ -98,17 +99,17 @@ class DatabaseHelper {
     }
   }
 
-  Future<List>> getAllMedicines() async {
+  Future<List> getAllMedicines() async {
     final db = await instance.database;
     return await db.query('medicines');
   }
 
-  Future?> findBestMatch(String scannedText) async {
+  Future findBestMatch(String scannedText) async {
     final allMeds = await getAllMedicines();
     if (scannedText.trim().isEmpty) return null;
 
     final lines = scannedText.split('\n');
-    Map<String, dynamic>? bestMed;
+    Map? bestMed;
     double highestScore = 0.0;
 
     for (var med in allMeds) {
@@ -137,7 +138,7 @@ class DatabaseHelper {
 // ================= 2. نموذج نتيجة الفحص وخدمة الـ OCR =================
 class ScanResult {
   final String rawText;
-  final Map<String, dynamic>? medicine;
+  final Map? medicine;
   final DateTime? expiryDate;
   final String expiryStatus;
   final String expiryMessage;
@@ -324,7 +325,7 @@ class CameraScanScreen extends StatefulWidget {
 
 class _CameraScanScreenState extends State<CameraScanScreen> {
   bool _isLoading = false;
-  List> _allMeds = [];
+  List _allMeds = [];
   String _searchQuery = '';
 
   @override
@@ -439,14 +440,14 @@ class _CameraScanScreenState extends State<CameraScanScreen> {
                 return Card(
                   child: ListTile(
                     leading: const Icon(Icons.medication, color: Colors.teal),
-                    title: Text(med['trade_name'],
+                    title: Text(med['trade_name'].toString(),
                         style: const TextStyle(fontWeight: FontWeight.bold)),
-                    subtitle: Text(med['generic_name']),
+                    subtitle: Text(med['generic_name'].toString()),
                     trailing: const Icon(Icons.arrow_forward_ios, size: 16),
                     onTap: () {
                       widget.onScanComplete(
                         ScanResult(
-                          rawText: med['trade_name'],
+                          rawText: med['trade_name'].toString(),
                           medicine: med,
                           expiryStatus: 'unknown',
                           expiryMessage:
@@ -487,14 +488,14 @@ class _ResultScreenState extends State<ResultScreen> {
     }
   }
 
-  Future<void> _speakInstructions(Map<String, dynamic> med) async {
+  Future<void> _speakInstructions(Map med) async {
     await _flutterTts.setLanguage('ar-SA');
     String text =
         'اسم الدواء ${med['trade_name']}. الاستخدام: ${med['indication']}. الجرعة: ${med['dosage']}';
     await _flutterTts.speak(text);
   }
 
-  Future<void> _saveToMyMeds(Map<String, dynamic> med) async {
+  Future<void> _saveToMyMeds(Map med) async {
     final prefs = await SharedPreferences.getInstance();
     List<String> saved = prefs.getStringList('my_meds') ?? [];
     saved.add(jsonEncode({
@@ -597,7 +598,7 @@ class _ResultScreenState extends State<ResultScreen> {
                       children: [
                         Expanded(
                           child: Text(
-                            med['trade_name'],
+                            med['trade_name'].toString(),
                             style: TextStyle(
                               fontSize: 22,
                               fontWeight: FontWeight.bold,
@@ -616,10 +617,10 @@ class _ResultScreenState extends State<ResultScreen> {
                     Text('المادة الفعالة: ${med['generic_name']}',
                         style: const TextStyle(color: Colors.grey)),
                     const Divider(height: 24),
-                    _infoRow('الاستخدام:', med['indication']),
-                    _infoRow('الجرعة المعتادة:', med['dosage']),
-                    _infoRow('الأعراض الجانبية:', med['side_effects']),
-                    _infoRow('طريقة الحفظ:', med['storage']),
+                    _infoRow('الاستخدام:', med['indication'].toString()),
+                    _infoRow('الجرعة المعتادة:', med['dosage'].toString()),
+                    _infoRow('الأعراض الجانبية:', med['side_effects'].toString()),
+                    _infoRow('طريقة الحفظ:', med['storage'].toString()),
                   ],
                 ),
               ),
@@ -666,7 +667,7 @@ class MyMedsScreen extends StatefulWidget {
 }
 
 class _MyMedsScreenState extends State<MyMedsScreen> {
-  List> _myMeds = [];
+  List _myMeds = [];
 
   @override
   void initState() {
@@ -678,9 +679,7 @@ class _MyMedsScreenState extends State<MyMedsScreen> {
     final prefs = await SharedPreferences.getInstance();
     final saved = prefs.getStringList('my_meds') ?? [];
     setState(() {
-      _myMeds = saved
-          .map((item) => jsonDecode(item) as Map<String, dynamic>)
-          .toList();
+      _myMeds = saved.map((item) => jsonDecode(item)).toList();
     });
   }
 
@@ -716,7 +715,7 @@ class _MyMedsScreenState extends State<MyMedsScreen> {
               backgroundColor: Colors.teal.shade100,
               child: Icon(Icons.alarm, color: Colors.teal.shade800),
             ),
-            title: Text(item['name'],
+            title: Text(item['name'].toString(),
                 style: const TextStyle(fontWeight: FontWeight.bold)),
             subtitle: Text('الموعد: ${item['time']}\n${item['dosage']}'),
             isThreeLine: true,
