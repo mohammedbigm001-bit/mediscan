@@ -31,7 +31,7 @@ jobs:
           for path in glob.glob("android/settings.gradle*"):
               with open(path, "r") as f:
                   s = f.read()
-              s = re.sub(r"(org\.jetbrains\.kotlin\.android[\"\x27]\s*version\s*[\"\x27])[^\"\x27]+([\"\x27])", r"\g<1>2.1.0\g<2>", s)
+              s = re.sub(r"id\s+[\"\x27]org\.jetbrains\.kotlin\.android[\"\x27]\s+version\s+[\"\x27][^\x27\"]+[\"\x27]", "id \"org.jetbrains.kotlin.android\" version \"2.2.0\"", s)
               with open(path, "w") as f:
                   f.write(s)
 
@@ -40,8 +40,14 @@ jobs:
                   b = f.read()
               b = re.sub(r"minSdk\s*=\s*flutter\.minSdkVersion", "minSdk = 24", b)
               b = re.sub(r"minSdkVersion\s+flutter\.minSdkVersion", "minSdkVersion 24", b)
-              b = re.sub(r"compileSdk\s*=\s*flutter\.compileSdkVersion", "compileSdk = 35", b)
-              b = re.sub(r"compileSdkVersion\s+flutter\.compileSdkVersion", "compileSdkVersion 35", b)
+              b = re.sub(r"compileSdk\s*=\s*flutter\.compileSdkVersion", "compileSdk = 36", b)
+              b = re.sub(r"compileSdkVersion\s+flutter\.compileSdkVersion", "compileSdkVersion 36", b)
+              
+              if "buildTypes" in b:
+                  if path.endswith(".kts"):
+                      b = b.replace("release {", "release {\n            isMinifyEnabled = false\n            isShrinkResources = false")
+                  else:
+                      b = b.replace("release {", "release {\n            minifyEnabled false\n            shrinkResources false")
               with open(path, "w") as f:
                   f.write(b)
 
