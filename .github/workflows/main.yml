@@ -26,21 +26,32 @@ jobs:
         run: |
           flutter create . --platforms=android
           python3 -c '
-          import re
-          with open("android/settings.gradle", "r") as f:
-              s = f.read()
-          s = re.sub(r"id \"org\.jetbrains\.kotlin\.android\" version \"[^\"]+\"", "id \"org.jetbrains.kotlin.android\" version \"2.1.0\"", s)
-          with open("android/settings.gradle", "w") as f:
-              f.write(s)
+          import glob, re
 
-          with open("android/app/build.gradle", "r") as f:
-              b = f.read()
-          b = re.sub(r"minSdk\s*=\s*flutter\.minSdkVersion", "minSdk = 24", b)
-          b = re.sub(r"minSdkVersion\s+flutter\.minSdkVersion", "minSdkVersion 24", b)
-          b = re.sub(r"compileSdk\s*=\s*flutter\.compileSdkVersion", "compileSdk = 35", b)
-          b = re.sub(r"compileSdkVersion\s+flutter\.compileSdkVersion", "compileSdkVersion 35", b)
-          with open("android/app/build.gradle", "w") as f:
-              f.write(b)
+          for path in glob.glob("android/settings.gradle*"):
+              with open(path, "r") as f:
+                  s = f.read()
+              s = re.sub(r"(org\.jetbrains\.kotlin\.android[\"\x27]\s*version\s*[\"\x27])[^\"\x27]+([\"\x27])", r"\g<1>2.1.0\g<2>", s)
+              with open(path, "w") as f:
+                  f.write(s)
+
+          for path in glob.glob("android/app/build.gradle*"):
+              with open(path, "r") as f:
+                  b = f.read()
+              b = re.sub(r"minSdk\s*=\s*flutter\.minSdkVersion", "minSdk = 24", b)
+              b = re.sub(r"minSdkVersion\s+flutter\.minSdkVersion", "minSdkVersion 24", b)
+              b = re.sub(r"compileSdk\s*=\s*flutter\.compileSdkVersion", "compileSdk = 35", b)
+              b = re.sub(r"compileSdkVersion\s+flutter\.compileSdkVersion", "compileSdkVersion 35", b)
+              with open(path, "w") as f:
+                  f.write(b)
+
+          manifest = "android/app/src/main/AndroidManifest.xml"
+          with open(manifest, "r") as f:
+              m = f.read()
+          if "android.permission.CAMERA" not in m:
+              m = m.replace("<application", "<uses-permission android:name=\"android.permission.CAMERA\"/>\n    <application")
+          with open(manifest, "w") as f:
+              f.write(m)
           '
 
       - name: Get dependencies
