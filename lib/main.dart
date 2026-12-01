@@ -11,7 +11,6 @@ import 'package:sqflite/sqflite.dart' as sqflite;
 import 'package:path/path.dart' as p;
 import 'package:string_similarity/string_similarity.dart';
 
-// ================= 1. قاعدة البيانات المحلية (CRUD كامل) =================
 class DatabaseHelper {
   static final DatabaseHelper instance = DatabaseHelper._init();
   static sqflite.Database? _database;
@@ -152,7 +151,6 @@ class DatabaseHelper {
   }
 }
 
-// ================= 2. نموذج نتيجة الفحص وخدمة الـ OCR =================
 class ScanResult {
   final String rawText;
   final Map? medicine;
@@ -240,7 +238,6 @@ class OcrService {
   }
 }
 
-// ================= 3. نقطة تشغيل التطبيق والواجهات =================
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
   await DatabaseHelper.instance.database;
@@ -332,7 +329,6 @@ class _MainNavigationScreenState extends State<MainNavigationScreen> {
   }
 }
 
-// ================= الشاشة 1: الكاميرا + إدارة الأدوية (إضافة/تعديل/حذف) =================
 class CameraScanScreen extends StatefulWidget {
   final Function(ScanResult) onScanComplete;
   const CameraScanScreen({super.key, required this.onScanComplete});
@@ -377,7 +373,6 @@ class _CameraScanScreenState extends State<CameraScanScreen> {
     }
   }
 
-  // نافذة إضافة أو تعديل دواء
   Future<void> _showMedicineFormDialog({Map? existingMed}) async {
     final isEdit = existingMed != null;
     final tradeCtrl = TextEditingController(text: isEdit ? existingMed['trade_name'].toString() : '');
@@ -481,7 +476,6 @@ class _CameraScanScreenState extends State<CameraScanScreen> {
     );
   }
 
-  // تأكيد حذف دواء
   Future<void> _confirmDeleteMedicine(Map med) async {
     await showDialog(
       context: context,
@@ -584,25 +578,19 @@ class _CameraScanScreenState extends State<CameraScanScreen> {
               ),
             ),
             const SizedBox(height: 12),
-            Row(
-              children: [
-                Expanded(
-                  child: TextField(
-                    decoration: InputDecoration(
-                      hintText: 'بحث في قاعدة البيانات (${_allMeds.length} دواء)...',
-                      prefixIcon: const Icon(Icons.search),
-                      filled: true,
-                      fillColor: Colors.white,
-                      contentPadding: const EdgeInsets.symmetric(vertical: 0),
-                      border: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(12),
-                        borderSide: BorderSide.none,
-                      ),
-                    ),
-                    onChanged: (val) => setState(() => _searchQuery = val),
-                  ),
+            TextField(
+              decoration: InputDecoration(
+                hintText: 'بحث في قاعدة البيانات (${_allMeds.length} دواء)...',
+                prefixIcon: const Icon(Icons.search),
+                filled: true,
+                fillColor: Colors.white,
+                contentPadding: const EdgeInsets.symmetric(vertical: 0),
+                border: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(12),
+                  borderSide: BorderSide.none,
                 ),
-              ],
+              ),
+              onChanged: (val) => setState(() => _searchQuery = val),
             ),
             const SizedBox(height: 8),
             Expanded(
@@ -655,7 +643,6 @@ class _CameraScanScreenState extends State<CameraScanScreen> {
   }
 }
 
-// ================= الشاشة 2: النتيجة وفحص الصلاحية =================
 class ResultScreen extends StatefulWidget {
   final ScanResult? result;
   final VoidCallback onAddedToMeds;
@@ -800,4 +787,122 @@ class _ResultScreenState extends State<ResultScreen> {
                           onPressed: () => _speakInstructions(med),
                           icon: const Icon(Icons.volume_up,
                               color: Colors.teal, size: 30),
-                          tooltip: 'استمع للت
+                          tooltip: 'استمع للتعليمات',
+                        ),
+                      ],
+                    ),
+                    Text('المادة الفعالة: ${med['generic_name']}',
+                        style: const TextStyle(color: Colors.grey)),
+                    const Divider(height: 24),
+                    _infoRow('الاستخدام:', med['indication'].toString()),
+                    _infoRow('الجرعة المعتادة:', med['dosage'].toString()),
+                    _infoRow('الأعراض الجانبية:', med['side_effects'].toString()),
+                    _infoRow('طريقة الحفظ:', med['storage'].toString()),
+                  ],
+                ),
+              ),
+            ),
+            const SizedBox(height: 16),
+            ElevatedButton.icon(
+              onPressed: () => _saveToMyMeds(med),
+              icon: const Icon(Icons.alarm_add, color: Colors.white),
+              label: const Text('أضف إلى جدول أدويتي',
+                  style: TextStyle(color: Colors.white, fontSize: 16)),
+              style: ElevatedButton.styleFrom(
+                backgroundColor: Colors.teal.shade700,
+                padding: const EdgeInsets.symmetric(vertical: 14),
+              ),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+
+  Widget _infoRow(String title, String value) {
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 12),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(title,
+              style:
+                  const TextStyle(fontWeight: FontWeight.bold, fontSize: 15)),
+          const SizedBox(height: 4),
+          Text(value, style: const TextStyle(fontSize: 14, height: 1.4)),
+        ],
+      ),
+    );
+  }
+}
+
+class MyMedsScreen extends StatefulWidget {
+  const MyMedsScreen({super.key});
+
+  @override
+  State<MyMedsScreen> createState() => _MyMedsScreenState();
+}
+
+class _MyMedsScreenState extends State<MyMedsScreen> {
+  List _myMeds = [];
+
+  @override
+  void initState() {
+    super.initState();
+    _loadSavedMeds();
+  }
+
+  Future<void> _loadSavedMeds() async {
+    final prefs = await SharedPreferences.getInstance();
+    final saved = prefs.getStringList('my_meds') ?? [];
+    setState(() {
+      _myMeds = saved.map((item) => jsonDecode(item)).toList();
+    });
+  }
+
+  Future<void> _removeMed(int index) async {
+    final prefs = await SharedPreferences.getInstance();
+    _myMeds.removeAt(index);
+    await prefs.setStringList(
+        'my_meds', _myMeds.map((e) => jsonEncode(e)).toList());
+    setState(() {});
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (_myMeds.isEmpty) {
+      return const Center(
+        child: Text(
+          'جدول أدويتك فارغ حالياً.\nامسح أي دواء وأضفه للتذكير بمواعيد الجرعات.',
+          textAlign: TextAlign.center,
+          style: TextStyle(fontSize: 16, color: Colors.grey),
+        ),
+      );
+    }
+
+    return ListView.builder(
+      padding: const EdgeInsets.all(16),
+      itemCount: _myMeds.length,
+      itemBuilder: (context, index) {
+        final item = _myMeds[index];
+        return Card(
+          margin: const EdgeInsets.only(bottom: 12),
+          child: ListTile(
+            leading: CircleAvatar(
+              backgroundColor: Colors.teal.shade100,
+              child: Icon(Icons.alarm, color: Colors.teal.shade800),
+            ),
+            title: Text(item['name'].toString(),
+                style: const TextStyle(fontWeight: FontWeight.bold)),
+            subtitle: Text('الموعد: ${item['time']}\n${item['dosage']}'),
+            isThreeLine: true,
+            trailing: IconButton(
+              icon: const Icon(Icons.delete_outline, color: Colors.red),
+              onPressed: () => _removeMed(index),
+            ),
+          ),
+        );
+      },
+    );
+  }
+}
