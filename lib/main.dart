@@ -10,6 +10,7 @@ import 'package:google_mlkit_text_recognition/google_mlkit_text_recognition.dart
 import 'package:sqflite/sqflite.dart' as sqflite;
 import 'package:path/path.dart' as p;
 import 'package:string_similarity/string_similarity.dart';
+import 'sudan_meds.dart';
 
 class DatabaseHelper {
   static final DatabaseHelper instance = DatabaseHelper._init();
@@ -45,7 +46,7 @@ class DatabaseHelper {
     ''');
 
     final batch = db.batch();
-    for (var item in _initialSudanMedicines) {
+    for (var item in sudanMedicinesData) {
       batch.insert('medicines', {
         'trade_name': item[0],
         'generic_name': item[1],
@@ -145,19 +146,16 @@ class ScanResult {
 }
 
 class OcrService {
-  // تحليل صورتين: الأولى للواجهة (الاسم/المادة) والثانية للتاريخ بشكل مستقل
   static Future<ScanResult> analyzeTwoImages(File frontImageFile, File? expiryImageFile) async {
     final textRecognizer = TextRecognizer(script: TextRecognitionScript.latin);
 
     try {
-      // 1. قراءة نص الصورة الأولى (واجهة الدواء)
       final frontInput = InputImage.fromFile(frontImageFile);
       final RecognizedText frontRecognized = await textRecognizer.processImage(frontInput);
       String frontText = frontRecognized.text;
 
       final matchedMed = await DatabaseHelper.instance.findBestMatch(frontText);
 
-      // 2. قراءة نص الصورة الثانية (تاريخ الصلاحية) إن وُجدت، وإلا البحث في الأولى كاحتياطي
       String expirySourceText = frontText;
       String combinedRawText = frontText;
 
@@ -358,17 +356,13 @@ class _CameraScanScreenState extends State<CameraScanScreen> {
     setState(() => _allMeds = meds);
   }
 
-  // مسار التصوير على مرحلتين: (1) واجهة الدواء -> (2) تاريخ الصلاحية
   Future<void> _pickAndScanTwoSteps(ImageSource source) async {
     final picker = ImagePicker();
-
-    // المرحلة 1: تصوير واجهة الدواء
     final frontPicked = await picker.pickImage(source: source, imageQuality: 85);
     if (frontPicked == null) return;
 
     if (!mounted) return;
 
-    // المرحلة 2: نافذة تطلب تصوير تاريخ الصلاحية من كرتونة الدواء
     final bool? shouldCaptureExpiry = await showDialog<bool>(
       context: context,
       barrierDismissible: false,
@@ -460,59 +454,28 @@ class _CameraScanScreenState extends State<CameraScanScreen> {
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
-                TextField(
-                  controller: tradeCtrl,
-                  decoration: const InputDecoration(labelText: 'الاسم التجاري (Trade Name) *'),
-                ),
+                TextField(controller: tradeCtrl, decoration: const InputDecoration(labelText: 'الاسم التجاري *')),
                 const SizedBox(height: 8),
-                TextField(
-                  controller: genericCtrl,
-                  decoration: const InputDecoration(labelText: 'المادة الفعالة (Generic Name) *'),
-                ),
+                TextField(controller: genericCtrl, decoration: const InputDecoration(labelText: 'المادة الفعالة *')),
                 const SizedBox(height: 8),
-                TextField(
-                  controller: companyCtrl,
-                  decoration: const InputDecoration(labelText: 'الشركة المصنعة (Company) *'),
-                ),
+                TextField(controller: companyCtrl, decoration: const InputDecoration(labelText: 'الشركة المصنعة *')),
                 const SizedBox(height: 8),
-                TextField(
-                  controller: agentCtrl,
-                  decoration: const InputDecoration(labelText: 'الوكيل في السودان (Agent)'),
-                ),
+                TextField(controller: agentCtrl, decoration: const InputDecoration(labelText: 'الوكيل في السودان')),
                 const SizedBox(height: 8),
-                TextField(
-                  controller: indicationCtrl,
-                  maxLines: 2,
-                  decoration: const InputDecoration(labelText: 'الاستخدام الطبي'),
-                ),
+                TextField(controller: indicationCtrl, maxLines: 2, decoration: const InputDecoration(labelText: 'الاستخدام الطبي')),
                 const SizedBox(height: 8),
-                TextField(
-                  controller: dosageCtrl,
-                  maxLines: 2,
-                  decoration: const InputDecoration(labelText: 'الجرعة المعتادة'),
-                ),
+                TextField(controller: dosageCtrl, maxLines: 2, decoration: const InputDecoration(labelText: 'الجرعة المعتادة')),
                 const SizedBox(height: 8),
-                TextField(
-                  controller: storageCtrl,
-                  decoration: const InputDecoration(labelText: 'طريقة الحفظ'),
-                ),
+                TextField(controller: storageCtrl, decoration: const InputDecoration(labelText: 'طريقة الحفظ')),
               ],
             ),
           ),
           actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(ctx),
-              child: const Text('إلغاء'),
-            ),
+            TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('إلغاء')),
             ElevatedButton(
               style: ElevatedButton.styleFrom(backgroundColor: Colors.teal.shade700),
               onPressed: () async {
-                if (tradeCtrl.text.trim().isEmpty || genericCtrl.text.trim().isEmpty) {
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    const SnackBar(content: Text('يرجى إدخال الاسم التجاري والمادة الفعالة')),
-                  );
-                  return;
-                }
+                if (tradeCtrl.text.trim().isEmpty || genericCtrl.text.trim().isEmpty) return;
 
                 final medData = {
                   'trade_name': tradeCtrl.text.trim(),
@@ -533,11 +496,6 @@ class _CameraScanScreenState extends State<CameraScanScreen> {
 
                 await _loadMeds();
                 if (ctx.mounted) Navigator.pop(ctx);
-                if (mounted) {
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    SnackBar(content: Text(isEdit ? 'تم تعديل الدواء بنجاح' : 'تمت إضافة الدواء لقاعدة البيانات')),
-                  );
-                }
               },
               child: Text(isEdit ? 'حفظ التعديل' : 'إضافة الدواء', style: const TextStyle(color: Colors.white)),
             ),
@@ -556,10 +514,7 @@ class _CameraScanScreenState extends State<CameraScanScreen> {
           title: const Text('تأكيد الحذف'),
           content: Text('هل أنت متأكد من حذف "${med['trade_name']}"؟'),
           actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(ctx),
-              child: const Text('إلغاء'),
-            ),
+            TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('إلغاء')),
             ElevatedButton(
               style: ElevatedButton.styleFrom(backgroundColor: Colors.red.shade700),
               onPressed: () async {
@@ -788,20 +743,11 @@ class _ResultScreenState extends State<ResultScreen> {
                 Text('المادة الفعالة: ${baseMed['generic_name']}',
                     style: TextStyle(color: Colors.teal.shade800, fontWeight: FontWeight.bold)),
                 const SizedBox(height: 12),
-                TextField(
-                  controller: tradeCtrl,
-                  decoration: const InputDecoration(labelText: 'الاسم التجاري الجديد (Trade Name) *'),
-                ),
+                TextField(controller: tradeCtrl, decoration: const InputDecoration(labelText: 'الاسم التجاري الجديد *')),
                 const SizedBox(height: 8),
-                TextField(
-                  controller: companyCtrl,
-                  decoration: const InputDecoration(labelText: 'اسم الشركة المصنعة (Company) *'),
-                ),
+                TextField(controller: companyCtrl, decoration: const InputDecoration(labelText: 'اسم الشركة المصنعة *')),
                 const SizedBox(height: 8),
-                TextField(
-                  controller: agentCtrl,
-                  decoration: const InputDecoration(labelText: 'الوكيل في السودان (Agent)'),
-                ),
+                TextField(controller: agentCtrl, decoration: const InputDecoration(labelText: 'الوكيل في السودان')),
               ],
             ),
           ),
@@ -823,11 +769,6 @@ class _ResultScreenState extends State<ResultScreen> {
                 });
                 await _initScreen();
                 if (ctx.mounted) Navigator.pop(ctx);
-                if (mounted) {
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    const SnackBar(content: Text('تمت إضافة الشركة البديلة لنفس المادة الفعالة بنجاح')),
-                  );
-                }
               },
               child: const Text('حفظ البديل', style: TextStyle(color: Colors.white)),
             ),
@@ -1100,41 +1041,3 @@ class _MyMedsScreenState extends State<MyMedsScreen> {
     );
   }
 }
-
-const List<List<String>> _initialSudanMedicines = [
-  ['CLARITT-XL 500mg Tablet', 'CLARITHROMYCIN', 'Tabuk Pharmaceutical Manufacturing Co.', 'Al Dammam Pharmaceutical Trading Co. Ltd.', 'مضاد حيوي لعلاج التهابات الجهاز التنفسي والجلد وجرثومة المعدة.', 'قرص واحد 500 مجم مرة يومياً مع الطعام.'],
-  ['DERMA-T 1% w/v Topical Solution', 'CLINDAMYCIN PHOSPHATE', 'Tabuk Pharmaceutical Manufacturing Co.', 'Al Dammam Pharmaceutical Trading Co. Ltd.', 'محلول موضعي لعلاج حب الشباب والالتهابات الجلدية البكتيرية.', 'توضع طبقة رقيقة على المنطقة المصابة مرتين يومياً.'],
-  ['GASTROPAN 40mg Tablet', 'Pantoprazole Sodium Sesquihydrate', 'Tabuk Pharmaceutical Manufacturing Co.', 'Al Dammam Pharmaceutical Trading Co. Ltd.', 'علاج قرحة المعدة والارتجاع المريئي وحموضة المعدة.', 'قرص واحد 40 مجم يومياً قبل الإفطار بنصف ساعة.'],
-  ['IVARIN 20mg Tablet', 'ROSUVASTATIN CALCIUM', 'Tabuk Pharmaceutical Manufacturing Co.', 'Al Dammam Pharmaceutical Trading Co. Ltd.', 'خفض الكوليسترول والدهون الثلاثية والوقاية من أمراض القلب.', 'قرص واحد 20 مجم مرة يومياً مساءً.'],
-  ['METFOR 500mg Tablet', 'Metformin Hydrochloride', 'Tabuk Pharmaceutical Manufacturing Co.', 'Al Dammam Pharmaceutical Trading Co. Ltd.', 'تنظيم مستوى السكر في الدم لمرضى السكري من النوع الثاني.', 'قرص 500 مجم مرتين إلى ثلاث مرات يومياً مع الوجبات.'],
-  ['METFOR 850mg Tablet', 'Metformin Hydrochloride', 'Tabuk Pharmaceutical Manufacturing Co.', 'Al Dammam Pharmaceutical Trading Co. Ltd.', 'تنظيم مستوى السكر في الدم لمرضى السكري من النوع الثاني.', 'قرص 850 مجم مرتين يومياً مع الوجبات.'],
-  ['Prof 400mg Infusion', 'IBUPROFEN', 'Tabuk Pharmaceutical Manufacturing Co.', 'Al Dammam Pharmaceutical Trading Co. Ltd.', 'محلول وريدي مسكن للألم وخافض للحرارة ومضاد للالتهاب.', 'يُعطى بالتنقيط الوريدي تحت إشراف طبي.'],
-  ['PROF Cold & Flu Film Coated Tablet', 'IBUPROFEN, PSEUDOEPHEDRINE, CHLORPHENIRAMINE', 'Tabuk Pharmaceutical Manufacturing Co.', 'Al Dammam Pharmaceutical Trading Co. Ltd.', 'تخفيف أعراض البرد والإنفلونزا واحتقان الأنف والصداع.', 'قرص واحد كل 8 ساعات بعد الأكل.'],
-  ['PROSTA 0.4mg Tablet', 'TAMSULOSIN HYDROCHLORIDE', 'Tabuk Pharmaceutical Manufacturing Co.', 'Al Dammam Pharmaceutical Trading Co. Ltd.', 'علاج تضخم البروستاتا الحميد وتحسين تدفق البول.', 'قرص واحد 0.4 مجم يومياً بعد نفس الوجبة بنصف ساعة.'],
-  ['REZAL XR 50 mg Extended-Release Tablet', 'QUETIAPINE', 'Tabuk Pharmaceutical Manufacturing Co.', 'Al Dammam Pharmaceutical Trading Co. Ltd.', 'علاج اضطرابات المزاج والذهان والقلق الحاد.', 'حسب الجرعة المحددة من الطبيب المختص.'],
-  ['TABOCINE 100mg Tablet', 'DOXYCYCLINE HYCLATE', 'Tabuk Pharmaceutical Manufacturing Co.', 'Al Dammam Pharmaceutical Trading Co. Ltd.', 'مضاد حيوي واسع الطيف لعلاج الالتهابات البكتيرية وحب الشباب.', 'قرص 100 مجم كل 12 ساعة مع كوب ماء كبير.'],
-  ['TABUVAN 80 MG Film Coated Tablet', 'VALSARTAN', 'Tabuk Pharmaceutical Manufacturing Co.', 'Al Dammam Pharmaceutical Trading Co. Ltd.', 'علاج ارتفاع ضغط الدم وقصور القلب.', 'قرص واحد 80 مجم مرة يومياً.'],
-  ['VALES 1000 mg Film-Coated Tablet', 'LEVETIRACETAM', 'Tabuk Pharmaceutical Manufacturing Co.', 'Al Dammam Pharmaceutical Trading Co. Ltd.', 'مضاد للصرع والاختلاجات العصبية.', 'حسب جدول الجرعات الموصوف من طبيب الأعصاب.'],
-  ['COLAT 500mg Injection', 'Vancomycin Hydrochloride', 'Tabuk Pharmaceutical Manufacturing Co.', 'Al Dammam Pharmaceutical Trading Co. Ltd.', 'مضاد حيوي قوي لعلاج العدوى البكتيرية الشديدة بالمستشفيات.', 'يُعطى وريدياً ببطء تحت إشراف طبي.'],
-  ['Illusof 350mg/ml Injection', 'IOHEXOL', 'Tabuk Pharmaceutical Manufacturing Co.', 'Al Dammam Pharmaceutical Trading Co. Ltd.', 'صبغة طبية للتصوير بالأشعة المقطعية والملونة.', 'تُستخدم في أقسام الأشعة التشخيصية فقط.'],
-  ['LAVOXIN Infusion', 'LEVOFLOXACIN 500mg/2ml', 'Tabuk Pharmaceutical Manufacturing Co.', 'Al Dammam Pharmaceutical Trading Co. Ltd.', 'مضاد حيوي لعلاج الالتهاب الرئوي والتهابات المسالك البولية.', 'يُعطى بالتنقيط الوريدي البطيء تحت إشراف طبي.'],
-  ['TOPRAZOLE 40 mg Powder for injection', 'PANTOPRAZOLE', 'Tabuk Pharmaceutical Manufacturing Co.', 'Al Dammam Pharmaceutical Trading Co. Ltd.', 'علاج حالات القرحة النازفة والارتجاع الشديد بالمستشفيات.', 'حقن وريدي 40 مجم مرة يومياً تحت إشراف طبي.'],
-  ['ALDOCUMAR 1mg Tablet', 'WARFARINE', 'Laboratorio Aldo-Union SL', 'Al Khalefa Investment Co. Ltd', 'مضاد لتخثر الدم والوقاية من الجلطات الدموية.', 'حسب تحليل السيولة (INR) وتوجيهات الطبيب بدقة.'],
-  ['ALDOCUMAR 3mg Tablet', 'WARFARINE', 'Laboratorio Aldo-Union SL', 'Al Khalefa Investment Co. Ltd', 'مضاد لتخثر الدم والوقاية من الجلطات الدموية.', 'حسب تحليل السيولة (INR) وتوجيهات الطبيب بدقة.'],
-  ['ALDOCUMAR 5mg Tablet', 'WARFARINE', 'Laboratorio Aldo-Union SL', 'Al Khalefa Investment Co. Ltd', 'مضاد لتخثر الدم والوقاية من الجلطات الدموية.', 'حسب تحليل السيولة (INR) وتوجيهات الطبيب بدقة.'],
-  ['AZISCOT-500mg Tablet', 'Azithromycin', 'Scott-Edil Advance Research Lab', 'Atlal Medical Co. Ltd', 'مضاد حيوي لعلاج التهابات الحلق والجهاز التنفسي والجيوب الأنفية.', 'قرص واحد 500 مجم مرة يومياً لمدة 3 أيام.'],
-  ['CIFRATAB 500mg Tablet', 'Ciprofloxacin', 'Scott-Edil Advance Research Lab', 'Atlal Medical Co. Ltd', 'مضاد حيوي لعلاج التهابات المسالك البولية والتيفوئيد.', 'قرص 500 مجم كل 12 ساعة.'],
-  ['DEPOX 200mg Tablet', 'Sodium Valproate & Valproic Acid', 'Scott-Edil Advance Research Lab', 'Atlal Medical Co. Ltd', 'علاج الصرع والوقاية من نوبات التشنج والصداع النصفي.', 'حسب الجرعة المقررة من الطبيب المختص.'],
-  ['DEPOX 500mg Tablet', 'Sodium Valproate & Valproic Acid', 'Scott-Edil Advance Research Lab', 'Atlal Medical Co. Ltd', 'علاج الصرع والوقاية من نوبات التشنج.', 'حسب الجرعة المقررة من الطبيب المختص.'],
-  ['FERPOD 100mg Tablet', 'Cefpodoxime Proxetil', 'Scott-Edil Advance Research Lab', 'Atlal Medical Co. Ltd', 'مضاد حيوي من الجيل الثالث لعلاج التهابات الجهاز التنفسي والبولي.', 'قرص 100 مجم كل 12 ساعة بعد الأكل.'],
-  ['FERPOD 200mg Tablet', 'Cefpodoxime Proxetil', 'Scott-Edil Advance Research Lab', 'Atlal Medical Co. Ltd', 'مضاد حيوي من الجيل الثالث لعلاج الالتهابات البكتيرية.', 'قرص 200 مجم كل 12 ساعة بعد الأكل.'],
-  ['FERPOD 50mg/5ml Oral Suspension', 'Cefpodoxime Proxetil', 'Scott-Edil Advance Research Lab', 'Atlal Medical Co. Ltd', 'شراب مضاد حيوي للأطفال لعلاج التهابات الأذن والحلق.', 'حسب وزن الطفل كل 12 ساعة بعد الأكل.'],
-  ['FERPOD 100mg/5ml Oral Suspension', 'Cefpodoxime Proxetil', 'Scott-Edil Advance Research Lab', 'Atlal Medical Co. Ltd', 'شراب مضاد حيوي للأطفال لعلاج الالتهابات البكتيرية.', 'حسب وزن الطفل كل 12 ساعة بعد الأكل.'],
-  ['Lbuscot 100mg/5ml Oral Suspension', 'Ibuprofen', 'Scott-Edil Advance Research Lab', 'Atlal Medical Co. Ltd', 'شراب خافض للحرارة ومسكن للآلام للأطفال.', 'حسب وزن الطفل كل 6 إلى 8 ساعات بعد الأكل.'],
-  ['LIPISAFE-20mg Tablet', 'Atorvastatin Calcium', 'Scott-Edil Advance Research Lab', 'Atlal Medical Co. Ltd', 'خفض الكوليسترول الضار والوقاية من تصلب الشرايين.', 'قرص واحد 20 مجم يومياً مساءً.'],
-  ['NOVAMENTIN 457mg/5ml Suspension', 'Amoxicillin + Clavulanic Acid', 'Scott-Edil Advance Research Lab', 'Atlal Medical Co. Ltd', 'مضاد حيوي واسع المجال للأطفال.', 'حسب وزن الطفل كل 12 ساعة مع بداية الأكل.'],
-  ['NOVAMENTIN 228.5mg/5ml Suspension', 'Amoxicillin + Clavulanic Acid', 'Scott-Edil Advance Research Lab', 'Atlal Medical Co. Ltd', 'مضاد حيوي واسع المجال للأطفال والرضع.', 'حسب وزن الطفل كل 12 ساعة مع بداية الأكل.'],
-  ['OLABENZ-10mg Tablet', 'Olanzapine', 'Scott-Edil Advance Research Lab', 'Atlal Medical Co. Ltd', 'علاج الاضطرابات النفسية والذهانية وثنائي القطب.', 'قرص واحد يومياً حسب توجيهات الطبيب النفسي.'],
-  ['OLABENZ-5mg Tablet', 'Olanzapine', 'Scott-Edil Advance Research Lab', 'Atlal Medical Co. Ltd', 'علاج الاضطرابات النفسية وثنائي القطب.', 'قرص واحد يومياً حسب توجيهات الطبيب النفسي.'],
-  ['PANTOCON 40mg Tablet', 'Pantoprazole Sodium', 'Scott-Edil Advance Research Lab', 'Atlal Medical Co. Ltd', 'علاج حموضة المعدة والقرحة والارتجاع المريئي.', 'قرص واحد 40 مجم قبل الإفطار بنصف ساعة.'],
-  ['POLYMOL 120mg/5
