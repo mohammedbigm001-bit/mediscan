@@ -19,16 +19,29 @@ jobs:
 
       - uses: subosito/flutter-action@v2
         with:
-          flutter-version: '3.24.0'
+          flutter-version: '3.27.0'
           channel: 'stable'
 
-      - name: Create Android Project Files and Update Kotlin
+      - name: Configure Android Project
         run: |
           flutter create . --platforms=android
-          sed -i 's/minSdk = flutter.minSdkVersion/minSdk = 21/g' android/app/build.gradle || true
-          sed -i 's/minSdkVersion flutter.minSdkVersion/minSdkVersion 21/g' android/app/build.gradle || true
-          sed -i 's/org.jetbrains.kotlin.android" version "1.[^"]*"/org.jetbrains.kotlin.android" version "1.9.24"/g' android/settings.gradle || true
-          sed -i 's/ext.kotlin_version = .*/ext.kotlin_version = "1.9.24"/g' android/build.gradle || true
+          python3 -c '
+          import re
+          with open("android/settings.gradle", "r") as f:
+              s = f.read()
+          s = re.sub(r"id \"org\.jetbrains\.kotlin\.android\" version \"[^\"]+\"", "id \"org.jetbrains.kotlin.android\" version \"2.1.0\"", s)
+          with open("android/settings.gradle", "w") as f:
+              f.write(s)
+
+          with open("android/app/build.gradle", "r") as f:
+              b = f.read()
+          b = re.sub(r"minSdk\s*=\s*flutter\.minSdkVersion", "minSdk = 21", b)
+          b = re.sub(r"minSdkVersion\s+flutter\.minSdkVersion", "minSdkVersion 21", b)
+          b = re.sub(r"compileSdk\s*=\s*flutter\.compileSdkVersion", "compileSdk = 35", b)
+          b = re.sub(r"compileSdkVersion\s+flutter\.compileSdkVersion", "compileSdkVersion 35", b)
+          with open("android/app/build.gradle", "w") as f:
+              f.write(b)
+          '
 
       - name: Get dependencies
         run: flutter pub get
