@@ -5,9 +5,98 @@ import 'package:flutter/services.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:flutter_tts/flutter_tts.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:google_mlkit_text_recognition/google_mlkit_text_recognition.dart';
 import 'database_helper.dart';
-import 'ocr_service.dart';
 
+// ================= نموذج نتيجة الفحص وخدمة الـ OCR =================
+class ScanResult {
+  final String rawText;
+  final Map<String, dynamic>? medicine;
+  final DateTime? expiryDate;
+  final String expiryStatus; // 'valid', 'expiring_soon', 'expired', 'unknown'
+  final String expiryMessage;
+
+  ScanResult({
+    required this.rawText,
+    this.medicine,
+    this.expiryDate,
+    required this.expiryStatus,
+    required this.expiryMessage,
+  });
+}
+
+class OcrService {
+  static Future<ScanResult> analyzeImage(File imageFile) async {
+    final inputImage = InputImage.fromFile(imageFile);
+    final textRecognizer = TextRecognizer(script: TextRecognitionScript.latin);
+
+    try {
+      final RecognizedText recognizedText = await textRecognizer.processImage(inputImage);
+      String fullText = recognizedText.text;
+
+      final matchedMed = await DatabaseHelper.instance.findBestMatch(fullText);
+
+      DateTime? detectedExpiry = _extractExpiryDate(fullText);
+      String status = 'unknown';
+      String message = 'لم يتم رصد تاريخ انتهاء واضح على الصورة، يرجى التحقق يدوياً.';
+
+      if (detectedExpiry != null) {
+        final now = DateTime.now();
+        final difference = detectedExpiry.difference(now).inDays;
+
+        if (difference < 0) {
+          status = 'expired';
+          message = 'تحذير: الدواء منتهي الصلاحية! (${detectedExpiry.month}/${detectedExpiry.year}) - لا تستخدمه.';
+        } else if (difference <= 30) {
+          status = 'expiring_soon';
+          message = 'تنبيه: تنتهي صلاحية الدواء قريباً (${detectedExpiry.month}/${detectedExpiry.year}).';
+        } else {
+          status = 'valid';
+          message = 'صالح للاستخدام حتى (${detectedExpiry.month}/${detectedExpiry.year}).';
+        }
+      }
+
+      return ScanResult(
+        rawText: fullText,
+        medicine: matchedMed,
+        expiryDate: detectedExpiry,
+        expiryStatus: status,
+        expiryMessage: message,
+      );
+    } finally {
+      textRecognizer.close();
+    }
+  }
+
+  static DateTime? _extractExpiryDate(String text) {
+    List<DateTime> foundDates = [];
+
+    final regexMonthYear = RegExp(r'\b(0?[1-9]|1[0-2])[\/\-\.](20\d{2}|\d{2})\b');
+    for (final match in regexMonthYear.allMatches(text)) {
+      int month = int.parse(match.group(1)!);
+      int year = int.parse(match.group(2)!);
+      if (year < 100) year += 2000;
+      if (year >= 2020 && year <= 2035) {
+        foundDates.add(DateTime(year, month + 1, 0));
+      }
+    }
+
+    final regexYearMonth = RegExp(r'\b(20\d{2})[\/\-\.](0?[1-9]|1[0-2])\b');
+    for (final match in regexYearMonth.allMatches(text)) {
+      int year = int.parse(match.group(1)!);
+      int month = int.parse(match.group(2)!);
+      if (year >= 2020 && year <= 2035) {
+        foundDates.add(DateTime(year, month + 1, 0));
+      }
+    }
+
+    if (foundDates.isEmpty) return null;
+    foundDates.sort();
+    return foundDates.last;
+  }
+}
+
+// ================= نقطة تشغيل التطبيق =================
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
   await DatabaseHelper.instance.database;
@@ -49,7 +138,7 @@ class _MainNavigationScreenState extends State<MainNavigationScreen> {
   void _onScanComplete(ScanResult result) {
     setState(() {
       _latestResult = result;
-      _selectedIndex = 1; // الانتقال التلقائي لشاشة النتيجة
+      _selectedIndex = 1;
     });
   }
 
@@ -155,7 +244,6 @@ class _CameraScanScreenState extends State<CameraScanScreen> {
       padding: const EdgeInsets.all(16.0),
       child: Column(
         children: [
-          // مربع توجيه الكاميرا
           Container(
             width: double.infinity,
             padding: const EdgeInsets.all(20),
@@ -204,7 +292,6 @@ class _CameraScanScreenState extends State<CameraScanScreen> {
             ),
           ),
           const SizedBox(height: 16),
-          // البحث اليدوي كخطة بديلة
           TextField(
             decoration: InputDecoration(
               hintText: 'بحث يدوي (مثال: Panadol, Amoclan...)',
@@ -271,7 +358,6 @@ class _ResultScreenState extends State<ResultScreen> {
   void initState() {
     super.initState();
     if (widget.result?.expiryStatus == 'expired') {
-      // إصدار صوت تنبيه عند اكتشاف دواء منتهي
       SystemSound.play(SystemSoundType.alert);
       HapticFeedback.heavyImpact();
     }
@@ -333,7 +419,6 @@ class _ResultScreenState extends State<ResultScreen> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          // شريط حالة الصلاحية
           Container(
             padding: const EdgeInsets.all(16),
             decoration: BoxDecoration(
